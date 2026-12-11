@@ -1,0 +1,4 @@
+__pycache__/
+.nicegui/
+.storage_secret
+daily_slice.db

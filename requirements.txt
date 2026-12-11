@@ -1,0 +1,4 @@
+shapely>=2.0
+numpy
+nicegui==4.1.0
+tzdata
