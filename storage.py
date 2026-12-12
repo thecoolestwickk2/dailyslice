@@ -10,7 +10,7 @@ import badges
 
 DB_PATH = os.environ.get("DAILY_SLICE_DB", str(Path(__file__).with_name("daily_slice.db")))
 FIRST_DAY = dt.date(2026, 12, 10)     # Daily Slice #1
-TABLE = "plays_v2"                    # v2: new shapes and achievements
+TABLE = "plays_v3"                    # v3: new shapes and rules (old saved cuts no longer fit)
 
 
 def _query(sql, args=()):
@@ -37,8 +37,9 @@ def player_rounds(day, player) -> list:
 
 def others(day, round_no, player) -> list:
     """(cuts, fingerprint) for every other real player on this round."""
-    rows = _query(f"SELECT cuts, fingerprint FROM {TABLE} WHERE day=? AND round=? AND player<>?",
-                  (day, round_no, player))
+    # Newest 400 only: scoring cost grows with the crowd, and this keeps it bounded.
+    rows = _query(f"SELECT cuts, fingerprint FROM {TABLE} WHERE day=? AND round=? AND player<>? "
+                  "ORDER BY rowid DESC LIMIT 400", (day, round_no, player))
     return [(json.loads(c), json.loads(f)) for c, f in rows]
 
 
@@ -70,11 +71,16 @@ def totals(rounds) -> tuple:
     return unique, bonus, max(0, unique + bonus)
 
 
-def share_card(day, rounds, days_in_a_row) -> str:
+def site_url() -> str:
+    """Where friends can play. Render sets RENDER_EXTERNAL_URL; SITE_URL overrides it."""
+    url = os.environ.get("SITE_URL") or os.environ.get("RENDER_EXTERNAL_URL") or "https://daily-slice.onrender.com/"
+    return url.rstrip("/") + "/"
+
+
+def share_card(day, rounds) -> str:
     _, _, total = totals(rounds)
     stamps = "".join(b.icon for b in badges.ALL_BADGES if b.points > 0 and b.name in earned(rounds))
     squares = "".join("🟩" if r["score"] >= 70 else "🟨" if r["score"] >= 40 else "⬜" for r in rounds)
-    card = f"🔪 Daily Slice #{puzzle_number(day)}: {total}/500\n{squares} {stamps}".rstrip()
-    if days_in_a_row > 1:
-        card += f"\n🔥 {days_in_a_row} days in a row"
-    return card
+    return (f"🔪 Daily Slice #{puzzle_number(day)}: {total}/500\n"
+            f"Try it yourself: {site_url()}\n"
+            f"{squares} {stamps}").rstrip()
