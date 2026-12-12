@@ -1,6 +1,7 @@
 """NiceGUI front end. Run:  python app.py  then open http://localhost:8080"""
 import datetime as dt
 import math
+import asyncio
 import os
 import random
 import secrets
@@ -9,13 +10,14 @@ import uuid
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from nicegui import app, run, ui
+from nicegui import app, background_tasks, run, ui
 
 import art
 import badges
 import daily
 import freeplay
 import scorer
+import shapes
 import slicer
 import storage
 
@@ -25,9 +27,6 @@ HERE = Path(__file__).parent
 for _name in ("style.css", "patrick-hand.woff2"):
     app.add_static_file(local_file=HERE / _name, url_path=f"/static/{_name}")
 
-INTRO = {1: "Easy does it. Four pieces, two swipes.",
-         2: "Careful now: the red scribble bites.",
-         3: "The big one. Your knife has to visit the star."}
 CHEERS = ["Ooh, nice slicing.", "That'll do nicely!", "Clean cuts. Love it.", "Chef's kiss."]
 
 
@@ -99,6 +98,11 @@ class DailyGame:
         """(cuts, fingerprint) for everyone this player is compared with."""
         return list(self.bots[round_no - 1]) + storage.others(self.day, round_no, self.player)
 
+    def reveal_crowd(self, round_no):
+        """(bot cut-lists, real-player cut-lists) for the results picture."""
+        return ([c for c, _ in self.bots[round_no - 1]],
+                [c for c, _ in storage.others(self.day, round_no, self.player)])
+
     def save(self, round_no, cuts, fp, score, new):
         storage.save_round(self.day, self.player, round_no, cuts, fp, score, new)
 
@@ -121,6 +125,9 @@ class FreeGame:
     def crowd(self, round_no):
         level = self.levels[round_no - 1]
         return list(scorer.bot_crowd(self.code, level, freeplay.BOT_COUNT))
+
+    def reveal_crowd(self, round_no):
+        return [c for c, _ in self.crowd(round_no)], []
 
     def save(self, round_no, cuts, fp, score, new):
         if len(self.rounds) == round_no - 1:
@@ -145,7 +152,7 @@ def nav(current):
 
 
 def setup_page():
-    ui.add_head_html('<link rel="stylesheet" href="/static/style.css?v=6">')
+    ui.add_head_html('<link rel="stylesheet" href="/static/style.css?v=7">')
     ui.add_css(art.border_css())
 
 
@@ -174,7 +181,7 @@ async def index():
     puzzle = await run.io_bound(daily.get, day)
     if waiting:
         waiting.delete()
-    play(DailyGame(day, puzzle, player), "daily")
+    await play(DailyGame(day, puzzle, player), "daily")
     await capture_drags()
 
 
@@ -184,15 +191,23 @@ async def free(s: str = ""):
     spec = freeplay.decode(s)
     if spec:
         levels = await run.io_bound(freeplay.levels, spec)
-        play(FreeGame(spec, levels), "free")
+        game = FreeGame(spec, levels)
+        # Build each shape's bot crowd while the player is still slicing, so locking in feels instant.
+        background_tasks.create(run.io_bound(lambda: [game.crowd(n) for n in (1, 2, 3)]))
+        await play(game, "free")
         await capture_drags()
     else:
         picker(broken_link=bool(s))
 
 
 def picker(broken_link):
-    """Choose three shapes, then start. The choice travels in the URL."""
+    """Choose three shapes, then start. The choice travels in the URL.
+
+    Building a random shape can take a second or two (much longer on a small server),
+    so it happens off the main thread and the pictures pop in as they're ready.
+    """
     spec = freeplay.random_spec()
+    busy = {"on": False}
 
     with ui.column().classes("page gap-3"):
         ui.label("🔪 Daily Slice").classes("title")
@@ -205,42 +220,53 @@ def picker(broken_link):
 
         thumbs, selects = [], []
 
-        def draw(i):
+        async def draw(i):
             kind, seed = spec[i]
-            thumbs[i].content = art.thumbnail(freeplay.level(kind, seed, i + 1))
+            thumbs[i].content = '<div class="sketching">sketching...</div>'
+            level = await run.io_bound(freeplay.level, kind, seed, i + 1)
+            if spec[i] == (kind, seed):             # skip if it was changed again meanwhile
+                thumbs[i].content = art.thumbnail(level)
+                notes[i].text = shapes.describe(level).split(", none smaller than 8%.")[1].strip() \
+                    or "no special rule"
 
-        def choose(i, kind):
+        async def choose(i, kind):
             if kind != spec[i][0]:
                 spec[i] = (kind, 0 if kind in freeplay.PRESETS else freeplay.new_seed())
-                draw(i)
+                await draw(i)
 
-        def reroll(i):
+        async def reroll(i):
             spec[i] = (spec[i][0], freeplay.new_seed())
-            draw(i)
+            await draw(i)
 
-        def surprise():
+        async def surprise():
+            if busy["on"]:
+                return
+            busy["on"] = True
             for i, (kind, seed) in enumerate(freeplay.random_spec()):
                 spec[i] = (kind, seed)
                 selects[i].value = kind
-                draw(i)
+            await asyncio.gather(*(draw(i) for i in range(3)))
+            busy["on"] = False
 
+        notes = []
         with ui.element("div").classes("columns enter"):
             for i in range(3):
                 with box("slot"):
                     ui.label(f"Round {i + 1}").classes("big")
-                    thumbs.append(ui.html("", sanitize=False))
+                    thumbs.append(ui.html('<div class="sketching">sketching...</div>', sanitize=False))
                     selects.append(ui.select(freeplay.NAMES, value=spec[i][0],
                                              on_change=lambda e, i=i: choose(i, e.value))
                                    .props("borderless dense").classes("pick"))
+                    notes.append(ui.label().classes("small center"))
                     button("🎲 reroll / spin", lambda i=i: reroll(i), "tiny")
-                draw(i)
         with ui.row().classes("justify-center gap-5"):
             button("🎲 Surprise me", surprise)
             button("Start slicing →", lambda: ui.navigate.to(f"/free?s={freeplay.encode(spec)}"), "go")
+        ui.timer(0.05, lambda: asyncio.gather(*(draw(i) for i in range(3))), once=True)
 
 
 # ---------------------------------------------------------------- game screen
-def play(game, mode):
+async def play(game, mode):
     root = ui.column().classes("page gap-3")
 
     def header(done_count):
@@ -255,13 +281,13 @@ def play(game, mode):
         if mode == "free":
             button("🔗 Copy link to these shapes", copy_link, "tiny")
 
-    def show_next():
+    async def show_next():
         root.clear()
         done = game.done()
         with root:
             header(len(done))
             if len(done) >= 3:
-                show_results(done)
+                await show_results(done)
             else:
                 show_round(game.levels[len(done)], done)
         root.client.run_javascript("window.scrollTo({top: 0, behavior: 'smooth'})")
@@ -269,17 +295,13 @@ def play(game, mode):
     def show_round(level, done):
         already = storage.earned(done)
         state = {"cuts": [], "start": None, "drag": None, "last": 0.0, "locked": False}
-        rule = f"{level.cuts} cuts, {level.pieces} pieces, none smaller than 8%."
-        if level.dead_zone is not None:
-            rule += " Don't let a cut touch the red scribble."
-        if level.pinned:
-            rule += " One cut must go through the star."
+        rule = shapes.describe(level)
 
         def make_cut(x, y):
             x0, y0 = state["start"]
             if math.hypot(x - x0, y - y0) < MIN_DRAG:
                 return None
-            return slicer.snap((x0, y0, x, y), level.pinned)
+            return slicer.snap((x0, y0, x, y), level.pins)
 
         def mouse(e):
             if state["locked"] or len(state["cuts"]) >= level.cuts:
@@ -321,7 +343,7 @@ def play(game, mode):
             with ui.element("div").classes("pane"):
                 ui.label(f"Round {level.round_no} of 3: {level.title}").classes("big")
                 if mode == "daily":
-                    ui.label(INTRO[level.round_no]).classes("center")
+                    ui.label(shapes.INTRO[level.kind]).classes("center")
                 ui.label(rule).classes("small center")
                 with box("paper"):
                     board = canvas(art.board(level, []), on_mouse=mouse,
@@ -374,7 +396,7 @@ def play(game, mode):
             fp = scorer.fingerprint(state["cuts"], result.ratios)
             # New free-play shapes need their bot crowd built, which takes a moment.
             crowd = await run.io_bound(game.crowd, level.round_no)
-            score = scorer.uniqueness(fp, [f for _, f in crowd])
+            score = await run.io_bound(scorer.uniqueness, fp, [f for _, f in crowd])
             new = badges.new_awards(level.polygon, state["cuts"], result.chunks, already)
             game.save(level.round_no, state["cuts"], fp, score, new)
             status.text = random.choice(CHEERS)
@@ -392,7 +414,7 @@ def play(game, mode):
 
         refresh()
 
-    def show_results(done):
+    async def show_results(done):
         unique, bonus, total = storage.totals(done)
         line = ("A PERFECT slice. Unbelievable." if total == 500 else
                 "Seriously sharp work." if total >= 380 else
@@ -402,16 +424,16 @@ def play(game, mode):
         ui.label(f"out of 500. {line}").classes("big center")
         ui.label(f"originality {unique}/300 · stickers {bonus:+d}/200").classes("small")
         if mode == "daily":
-            card = storage.share_card(game.day, done, storage.streak(game.player, game.day))
+            card = storage.share_card(game.day, done)
             with box("note"):
-                ui.label(card).style("white-space:pre-line; user-select:text")
+                ui.label(card).style("white-space:pre-line; user-select:text; overflow-wrap:anywhere")
 
             def copy():
                 ui.clipboard.write(card)
                 ui.notify("Copied! If it didn't, just select the text on the yellow note.")
 
             with ui.row().classes("justify-center gap-5"):
-                button("📋 Brag to a friend", copy, "go")
+                button("📋 Brag to your friends", copy, "go")
                 button("✂️ Keep slicing", lambda: ui.navigate.to("/free"))
         else:
             with ui.row().classes("justify-center gap-5"):
@@ -419,17 +441,6 @@ def play(game, mode):
                 button("↻ Same shapes again", lambda: ui.navigate.reload())
                 button("🎲 New shapes", lambda: ui.navigate.to(
                     f"/free?s={freeplay.encode(freeplay.random_spec())}"))
-        with ui.element("div").classes("columns enter"):
-            with ui.element("div").classes("pane"):
-                ui.label("Your cuts vs. everyone's").classes("big")
-                ui.label("You're the green one. The grey scratches are the crowd.").classes("small center")
-                for level, mine in zip(game.levels, done):
-                    crowd = [c for c, _ in game.crowd(level.round_no)]
-                    ui.label(f"{level.title}: {mine['score']}/100")
-                    with box("paper"):
-                        canvas(art.reveal(level, mine["cuts"], crowd))
-            with ui.element("div").classes("pane side"):
-                sticker_book(storage.earned(done), game.per)
         if mode == "daily":
             ui.label("Fresh shapes after midnight. Refresh then!").classes("small")
         if total >= 380:
@@ -443,8 +454,28 @@ def play(game, mode):
                 s.style.animationDelay = Math.random() + 's';
                 document.body.appendChild(s); setTimeout(() => s.remove(), 5500);
               }""")
+        with ui.element("div").classes("columns enter"):
+            with ui.element("div").classes("pane") as crowd_pane:
+                ui.label("Your cuts vs. everyone's").classes("big")
+                ui.label("You're the green one. The grey scratches are the crowd.").classes("small center")
+                waiting = ui.label("Tallying up the crowd...").classes("note sketch s1")
+            with ui.element("div").classes("pane side"):
+                sticker_book(storage.earned(done), game.per)
 
-    show_next()
+        def pictures():
+            return [art.reveal(level, mine["cuts"], *game.reveal_crowd(level.round_no))
+                    for level, mine in zip(game.levels, done)]
+
+        # The crowd picture is the slow part, so build it off the main thread.
+        svgs = await run.io_bound(pictures)
+        waiting.delete()
+        with crowd_pane:
+            for level, mine, svg in zip(game.levels, done, svgs):
+                ui.label(f"{level.title}: {mine['score']}/100")
+                with box("paper"):
+                    canvas(svg)
+
+    await show_next()
 
 
 def _secret() -> str:
