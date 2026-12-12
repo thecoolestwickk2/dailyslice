@@ -25,5 +25,6 @@ if __name__ == "__main__":
         for day, data in pool.imap(build, wanted):
             puzzles[day] = data
             print("built", day, flush=True)
+    puzzles["_format"] = daily.FORMAT
     daily.PUZZLES.write_text(json.dumps(puzzles, separators=(",", ":")))
-    print(f"saved {len(puzzles)} days to {daily.PUZZLES.name}")
+    print(f"saved {len(puzzles) - 1} days to {daily.PUZZLES.name}")
