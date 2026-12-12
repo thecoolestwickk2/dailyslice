@@ -207,9 +207,22 @@ def _build(day: str) -> Day:
     raise RuntimeError(f"no perfectible puzzle found for {day}")
 
 
+def is_ready(day: str) -> bool:
+    """True when the day can be served instantly (already built or stored)."""
+    return day in _built or day in _stored_days()
+
+
+@lru_cache(maxsize=1)
+def _stored_days() -> frozenset:
+    return frozenset(json.loads(PUZZLES.read_text())) if PUZZLES.exists() else frozenset()
+
+
+_built = set()
 _lock = threading.Lock()
 
 
 def get(day: str) -> Day:
     with _lock:                  # never build the same day twice at once
-        return _build(day)
+        puzzle = _build(day)
+        _built.add(day)
+        return puzzle
