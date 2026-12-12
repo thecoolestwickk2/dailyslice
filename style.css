@@ -83,7 +83,9 @@ button.doodle.go { background: #bdeea9; }
 button.doodle.tab { font-size: 19px; padding: 4px 14px; }
 button.doodle.tab.here { background: #fff3a8; transform: rotate(-1.5deg); }
 button.doodle.tiny { font-size: 17px; padding: 2px 12px; }
-.slot { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px; width: 270px; }
+.slot { display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 6px; padding: 12px; width: 270px; min-height: 340px; }
 .pick { width: 100%; }
 .pick .q-field__native { font-family: Doodle, "Comic Sans MS", cursive; font-size: 19px; justify-content: center; }
 .q-menu, .q-notification { font-family: Doodle, "Comic Sans MS", cursive; font-size: 18px; }
+
+.sketching { width: 110px; height: 110px; display: grid; place-items: center; opacity: .5; font-size: 17px; }
