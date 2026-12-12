@@ -17,6 +17,19 @@ Open `/free` (or press **Free play**). Pick a shape for each round or roll rando
 `/free?s=star-0.twist-48213.boss-907`. Nothing is saved, there's no streak, and the 500 guarantee
 applies to the daily puzzle only. A `localhost` link works only on your own computer.
 
+## The rounds
+
+Every day picks from many silhouettes, then (rounds 2 and 3) one rule twist:
+
+| Round | Shapes | Rules (one is picked) |
+|---|---|---|
+| 1 Warm-Up | pentagons, triangles, kites, hexagons, houses, octagons... | none |
+| 2 The Twist | dented blobs, L-shape, arrow, star, plus, T, U, staircase | **red zone** (don't touch) · **two red zones** · **green patch** (one cut must cross it) · **odd couple** (dots A and B in different pieces) |
+| 3 The Boss | jagged blobs, spiky stars, lightning bolt, comb | **star** (a cut must pass through it) · **two stars** · **trio** (dots A, B, C in different pieces) · **star + red zone** |
+
+To add a shape, add a line to `SILHOUETTES` in `shapes.py`. To add a rule, extend `Level`, `slicer.evaluate`, `art._extras`
+and the `_round2` / `_round3` builders.
+
 ## Scoring (max 500)
 
 - Originality: up to 100 per round. Rarer than 80% of the crowd is full marks.
@@ -57,7 +70,7 @@ bot crowd; many real players making the same cuts could lower that solution's or
 
 ## Put it online (Render)
 
-1. `python prebuild.py 60` (only when `puzzles.json` is missing or running out).
+1. `python prebuild.py 60` (takes 10 to 20 minutes; only when `puzzles.json` is missing or running out).
 2. Upload the contents of this folder to a GitHub repository, with `app.py` at the top level.
 3. In Render: New > Web Service, pick the repository, language Python 3.
    Build command `pip install -r requirements.txt`, start command `python app.py`.
@@ -66,3 +79,5 @@ bot crowd; many real players making the same cuts could lower that solution's or
 
 On the free plan the database is wiped on each restart or sleep (streaks and real players' cuts).
 To keep it, use a paid instance with a disk and set `DAILY_SLICE_DB=/var/data/daily_slice.db`.
+
+The brag card links to `SITE_URL` (or Render's own `RENDER_EXTERNAL_URL`), falling back to `https://daily-slice.onrender.com/`.
