@@ -1,7 +1,7 @@
 """The blade engine: infinite straight cuts and the rules that judge them.
 
 A "cut" is the segment the player dragged: (x1, y1, x2, y2).
-A "level" is any object with: polygon, cuts, pieces, dead_zone, pinned.
+A "level" is any object with: polygon, cuts, pieces, zones, must, pins, apart.
 """
 import math
 from dataclasses import dataclass
@@ -10,7 +10,8 @@ import shapely
 from shapely.geometry import LineString, Point, Polygon
 
 MIN_SHARE = 0.08     # smallest legal chunk, as a share of the whole shape
-SNAP_PX = 8.0        # a cut this close to the gold vertex snaps onto it
+SNAP_PX = 8.0        # a cut this close to a star snaps onto it
+DOT_PX = 6.0         # a cut closer than this to a dot is "on" it
 REACH = 2000.0       # how far each side a cut is extended
 DUST_AREA = 1.0      # px^2; ignore floating-point crumbs
 
@@ -36,20 +37,24 @@ def extend(cut) -> LineString:
     return LineString([(x1 - ux * REACH, y1 - uy * REACH), (x2 + ux * REACH, y2 + uy * REACH)])
 
 
-def snap(cut, pinned):
-    """Slide a near-miss sideways so it passes exactly through the pinned vertex.
+def snap(cut, pins):
+    """Slide a near-miss sideways so it passes exactly through a star.
 
-    Without this, a cut 5px off the vertex shaves a tiny sliver and gets rejected.
+    Without this, a cut 5px off a star shaves a tiny sliver and gets rejected.
+    If the line is near two stars it is re-aimed through both.
     """
-    if pinned is None:
-        return tuple(cut)
     x1, y1, x2, y2 = cut
     length = math.hypot(x2 - x1, y2 - y1)
     nx, ny = -(y2 - y1) / length, (x2 - x1) / length
-    offset = (pinned[0] - x1) * nx + (pinned[1] - y1) * ny
-    if abs(offset) >= SNAP_PX:
-        return tuple(cut)
-    return (x1 + nx * offset, y1 + ny * offset, x2 + nx * offset, y2 + ny * offset)
+    near = sorted((abs(off), off, p) for p in pins
+                  for off in [(p[0] - x1) * nx + (p[1] - y1) * ny] if abs(off) < SNAP_PX)
+    if len(near) >= 2:
+        (_, _, a), (_, _, b) = near[:2]
+        return (a[0], a[1], b[0], b[1])
+    if near:
+        off = near[0][1]
+        return (x1 + nx * off, y1 + ny * off, x2 + nx * off, y2 + ny * off)
+    return tuple(cut)
 
 
 def _halves(cut):
@@ -78,7 +83,7 @@ def split_all(polygon: Polygon, cuts) -> list:
 
 
 def hits_dead_zone(level, cuts) -> bool:
-    return level.dead_zone is not None and any(extend(c).intersects(level.dead_zone) for c in cuts)
+    return any(extend(c).intersects(zone) for c in cuts for zone in level.zones)
 
 
 def is_solution(level, cuts) -> bool:
@@ -95,15 +100,23 @@ def evaluate(level, cuts) -> Result:
     lines = [extend(c) for c in cuts]
 
     if hits_dead_zone(level, cuts):
-        errors.append("A cut crosses the red zone")
+        errors.append("A cut touches a red zone")
     # Checked even mid-round: a chunk that is already too small can never grow.
     if any(r < MIN_SHARE for r in ratios):
         errors.append(f"Every chunk needs at least {MIN_SHARE:.0%} of the area")
     if complete:
         if len(chunks) != level.pieces:
             errors.append(f"Need exactly {level.pieces} chunks, you have {len(chunks)}")
-        if level.pinned is not None:
-            pin = Point(level.pinned)
-            if not any(l.distance(pin) < SNAP_PX for l in lines):
-                errors.append("One cut must pass through the gold vertex")
+        if level.must is not None and not any(l.intersects(level.must) for l in lines):
+            errors.append("One cut must cross the green patch")
+        if any(not any(l.distance(Point(pin)) < SNAP_PX for l in lines) for pin in level.pins):
+            errors.append("Every star needs a cut through it")
+        if level.apart:
+            dots = [Point(d) for d in level.apart]
+            if any(l.distance(d) < DOT_PX for l in lines for d in dots):
+                errors.append("A cut is right on top of a dot")
+            else:
+                owner = [next((i for i, c in enumerate(chunks) if c.contains(d)), None) for d in dots]
+                if None in owner or len(set(owner)) < len(owner):
+                    errors.append("The dots must all be in different pieces")
     return Result(chunks, ratios, errors, complete)
