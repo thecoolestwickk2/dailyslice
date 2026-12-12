@@ -56,7 +56,7 @@ button.doodle.go { background: #bdeea9; }
 .tile.ready.bad { background: #ffc9c4; }
 .tile.got { background: #d5f5c8; transform: rotate(-.8deg); }
 .tile.got.bad { background: #ffc9c4; }
-.tile .stamp { display: none; position: absolute; right: 62px; top: -11px; font-size: 18px; color: #17753f;
+.tile .stamp { display: none; position: absolute; z-index: 5; right: 62px; top: -11px; font-size: 18px; color: #17753f;
   background: #fffdf6; border: 2px solid #17753f; border-radius: 6px; padding: 0 6px; transform: rotate(8deg); }
 .tile.got .stamp { display: block; animation: stamp .45s cubic-bezier(.2, 2.4, .5, 1) both; }
 .tile.got.bad .stamp { color: #b4232a; border-color: #b4232a; }
