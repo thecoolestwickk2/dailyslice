@@ -51,7 +51,7 @@ bot crowd; many real players making the same cuts could lower that solution's or
 | `freeplay.py` | Practice shapes and share links |
 | `daily.py` | Builds a day and proves 500 is possible |
 | `art.py` | Hand-drawn SVG |
-| `static/` | Styles and the handwriting font (Patrick Hand, open licence) |
+| `style.css`, `patrick-hand.woff2` | Styles and the handwriting font (Patrick Hand, open licence) |
 | `storage.py` | SQLite results, streaks, share card |
 | `app.py` | The screen |
 
