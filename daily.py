@@ -37,6 +37,8 @@ def _line(rng, level):
     centre = level.polygon.centroid
     corners = list(level.polygon.exterior.coords)[:-1]
     kind = rng.random()
+    if level.apart and kind < 0.35:
+        return shapes.smart_cut(rng, level)
     if kind < 0.30:
         return shapes.random_cut(rng)
     if kind < 0.55:
@@ -56,11 +58,7 @@ def _candidate(rng, level):
             angle = math.atan2(y2 - y1, x2 - x1) + rng.choice([0, math.pi / 2])
             cut = (cut[0], cut[1], cut[0] + 100 * math.cos(angle), cut[1] + 100 * math.sin(angle))
         cuts.append(cut)
-    if level.pinned:
-        x1, y1, x2, y2 = cuts[0]
-        px, py = level.pinned
-        cuts[0] = (px, py, px + x2 - x1, py + y2 - y1)
-    return cuts
+    return shapes.force_pins(level, cuts)
 
 
 def _options(day, level, bots, tries):
@@ -86,7 +84,7 @@ def _options(day, level, bots, tries):
     best = sorted(found, key=lambda f: -bin(f[0]).count("1"))[:150]
     for _ in range(tries // 2 if best else 0):
         cuts = list(rng.choice(best)[1])
-        i = rng.randrange(1 if level.pinned else 0, len(cuts))
+        i = rng.randrange(len(level.pins), len(cuts))
         spare = _candidate(rng, level)[i]
         if rng.random() < 0.35:
             x1, y1, x2, y2 = cuts[i - 1]
@@ -118,7 +116,7 @@ def _steady(level, bots, cuts, mask) -> bool:
     for trial in range(12):
         if trial - len(prints) > 1:        # already failed twice
             return False
-        shaky = [slicer.snap(tuple(v + rng.uniform(-WOBBLE_PX, WOBBLE_PX) for v in d), level.pinned)
+        shaky = [slicer.snap(tuple(v + rng.uniform(-WOBBLE_PX, WOBBLE_PX) for v in d), level.pins)
                  for d in drags]
         result = slicer.evaluate(level, shaky)
         if not result.valid:
@@ -172,11 +170,16 @@ def _find_proof(day, levels, bots):
 PUZZLES = Path(__file__).with_name("puzzles.json")   # written by prebuild.py
 
 
+FORMAT = 3    # bump when levels change shape; old puzzles.json files are then ignored
+
+
 def to_json(puzzle: Day) -> dict:
     def ring(poly):
         return None if poly is None else list(poly.exterior.coords)
 
-    return {"levels": [[l.round_no, l.title, ring(l.polygon), l.cuts, l.pieces, ring(l.dead_zone), l.pinned]
+    return {"levels": [{"n": l.round_no, "title": l.title, "poly": ring(l.polygon), "cuts": l.cuts,
+                        "pieces": l.pieces, "kind": l.kind, "zones": [ring(z) for z in l.zones],
+                        "must": ring(l.must), "pins": l.pins, "apart": l.apart}
                        for l in puzzle.levels],
             "bots": puzzle.bots, "proof": puzzle.proof}
 
@@ -186,18 +189,19 @@ def from_json(data: dict) -> Day:
         return tuple(tuples(v) for v in value) if isinstance(value, list) else value
 
     levels = tuple(
-        shapes.Level(number, title, Polygon(outline), cuts, pieces,
-                     Polygon(zone) if zone else None, tuple(pin) if pin else None)
-        for number, title, outline, cuts, pieces, zone, pin in data["levels"])
+        shapes.Level(d["n"], d["title"], Polygon(d["poly"]), d["cuts"], d["pieces"], d["kind"],
+                     tuple(Polygon(z) for z in d["zones"]), Polygon(d["must"]) if d["must"] else None,
+                     tuples(d["pins"]), tuples(d["apart"]))
+        for d in data["levels"])
     return Day(levels, tuples(list(data["bots"])), tuples(list(data["proof"])))
 
 
 @lru_cache(maxsize=4)
 def _build(day: str) -> Day:
     if PUZZLES.exists():
-        ready = json.loads(PUZZLES.read_text()).get(day)
-        if ready:
-            return from_json(ready)
+        stored = json.loads(PUZZLES.read_text())
+        if stored.get("_format") == FORMAT and stored.get(day):
+            return from_json(stored[day])
     for attempt in range(20):
         levels = shapes.daily_levels(day, attempt)
         bots = tuple(scorer.bot_crowd(day, level) for level in levels)
@@ -214,7 +218,10 @@ def is_ready(day: str) -> bool:
 
 @lru_cache(maxsize=1)
 def _stored_days() -> frozenset:
-    return frozenset(json.loads(PUZZLES.read_text())) if PUZZLES.exists() else frozenset()
+    if not PUZZLES.exists():
+        return frozenset()
+    stored = json.loads(PUZZLES.read_text())
+    return frozenset(stored) - {"_format"} if stored.get("_format") == FORMAT else frozenset()
 
 
 _built = set()
