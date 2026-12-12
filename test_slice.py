@@ -21,9 +21,12 @@ def test_levels_are_deterministic_and_correct():
     shapes.daily_levels.cache_clear()
     again = shapes.daily_levels(DAY)
     assert [l.polygon.wkt for l in first] == [l.polygon.wkt for l in again]
-    for level, sides in zip(first, (5, 7, 9)):
-        assert level.polygon.is_valid
-        assert len(level.polygon.exterior.coords) - 1 == sides
+    r1, r2, r3 = first
+    for level in first:
+        assert level.polygon.is_valid and level.polygon.contains(level.polygon.centroid)
+    assert r1.polygon.convex_hull.area - r1.polygon.area < 1             # round 1 is convex
+    assert r2.polygon.convex_hull.area > r2.polygon.area * 1.05          # round 2 is dented
+    assert r2.kind in shapes.KINDS[2] and r3.kind in shapes.KINDS[3]
 
 
 def test_a_perfect_500_exists():
@@ -55,7 +58,7 @@ def test_split_rules_and_snap():
     result = slicer.evaluate(level, cross)
     assert result.valid and all(abs(r - 0.25) < 1e-9 for r in result.ratios)
     assert not slicer.evaluate(level, [(105, 0, 105, 10), cross[1]]).valid
-    assert slicer.snap((105, 0, 105, 500), (100, 100)) == (100, 0, 100, 500)
+    assert slicer.snap((105, 0, 105, 500), [(100, 100)]) == (100, 0, 100, 500)
     names = {b.name for b in badges.qualifying(square, cross, result.chunks)}
     assert names == {"Fair Share", "Bullseye", "Square Deal", "Look-Alikes"}
     diagonals = [(100, 100, 400, 400), (100, 400, 400, 100)]
@@ -70,6 +73,44 @@ def test_scoring():
     assert scorer.uniqueness(common, crowd) <= 40
     assert scorer.uniqueness(([130, 160], [10, 10, 20, 60]), crowd) == 100
     assert scorer.fingerprint([(0, 0, 100, 1)], [0.251]) == scorer.fingerprint([(2, 2, 102, 3)], [0.26])
+
+
+def test_rules_of_every_twist():
+    from shapely.geometry import Polygon
+    square = box(100, 100, 400, 400)
+    cross = [(250, 0, 250, 10), (0, 250, 10, 250)]
+    plain = dict(polygon=square, cuts=2, pieces=4)
+    def level(**kw):
+        return shapes.Level(1, "t", **{**plain, **kw})
+    zone = box(240, 240, 260, 260)           # sits where the two cuts cross
+    assert not slicer.evaluate(level(zones=(zone,)), cross).valid
+    assert slicer.evaluate(level(zones=(box(110, 110, 120, 120),)), cross).valid
+    assert slicer.evaluate(level(must=zone), cross).valid
+    assert not slicer.evaluate(level(must=box(110, 110, 120, 120)), cross).valid
+    assert slicer.evaluate(level(pins=((250, 100),)), cross).valid
+    assert not slicer.evaluate(level(pins=((130, 130),)), cross).valid
+    assert slicer.evaluate(level(apart=((150, 150), (350, 350))), cross).valid
+    assert not slicer.evaluate(level(apart=((150, 150), (150, 350))), [(250, 0, 250, 10), (0, 120, 10, 120)]).valid
+    assert not slicer.evaluate(level(apart=((253, 150), (350, 350))), cross).valid      # a cut sits on a dot
+    assert slicer.snap((105, 0, 105, 500), ((100, 100), (300, 300))) == (100, 0, 100, 500)
+    two = slicer.snap((101, 99, 299, 301), ((100, 100), (300, 300)))
+    assert two == (100, 100, 300, 300)
+
+
+def test_share_card_format():
+    rounds = [{"score": 90, "badges": [["Compass Arrow", 30]]}, {"score": 50, "badges": []},
+              {"score": 10, "badges": [["Bullseye", 20]]}]
+    lines = storage.share_card("2026-12-11", rounds).split("\n")
+    assert lines[0] == "🔪 Daily Slice #2: 200/500" and lines[1].startswith("Try it yourself: https://")
+    assert lines[2] == "🟩🟨⬜ 🧭🎯", lines
+
+
+def test_every_rule_and_shape_appears():
+    seen = set()
+    for i in range(12):
+        for n in (2, 3):
+            seen.add(shapes.make(n, random.Random(f"seen{i}:{n}")).kind)
+    assert seen == set(shapes.KINDS[2] + shapes.KINDS[3]), seen
 
 
 def test_free_play_links():
