@@ -1,0 +1,89 @@
+@font-face { font-family: Doodle; src: url(patrick-hand.woff2) format("woff2"); font-display: swap; }
+:root { --ink: #2b2a33; --paper: #fbf6e9; }
+body {
+  background-color: var(--paper); color: var(--ink);
+  background-image: radial-gradient(#d8cfba 1.2px, transparent 1.4px); background-size: 22px 22px;
+  font-family: Doodle, "Comic Sans MS", cursive; font-size: 19px; line-height: 1.3;
+}
+.page { width: 100%; max-width: 980px; margin: 0 auto; align-items: center; }
+.title { font-size: 46px; line-height: 1; transform: rotate(-1.5deg); }
+.big { font-size: 28px; }
+.small { font-size: 17px; opacity: .75; }
+.center { text-align: center; }
+.columns { display: flex; flex-wrap: wrap; gap: 22px; justify-content: center; align-items: flex-start; width: 100%; }
+.pane { display: flex; flex-direction: column; align-items: center; gap: 10px; width: 100%; max-width: 500px; }
+.pane.side { max-width: 420px; }
+
+/* wobbly boxes: two drawings of the border, swapped back and forth */
+.sketch { position: relative; background: #fffdf6; border-radius: 12px; }
+.sketch::before, .sketch::after {
+  content: ""; position: absolute; inset: -2px; pointer-events: none; background-size: 100% 100%;
+}
+.sketch::before, .boil-a { animation: boil .6s steps(1) infinite; }
+.sketch::after, .boil-b { animation: boil .6s steps(1) -.3s infinite; }
+@keyframes boil { 0% { opacity: 1 } 50% { opacity: 0 } }
+
+.paper { padding: 6px; width: 100%; }
+.earning { min-height: 24px; font-size: 18px; color: #17753f; text-align: center; }
+.note { padding: 8px 16px; transform: rotate(.6deg); text-align: center; background: #fff3a8; }
+.note.oops { background: #ffd6d2; animation: shake .4s; }
+.note.yay { background: #d5f5c8; }
+@keyframes shake { 25% { transform: translateX(-7px) rotate(-1deg) } 75% { transform: translateX(7px) rotate(1deg) } }
+
+button.doodle {
+  font: inherit; font-size: 23px; color: var(--ink); border: 0; padding: 8px 22px; cursor: pointer;
+  transition: transform .12s;
+}
+button.doodle:hover:not([disabled]) { transform: rotate(-2deg) scale(1.06); }
+button.doodle:active:not([disabled]) { transform: scale(.94); }
+button.doodle[disabled] { opacity: .35; cursor: default; }
+button.doodle.go { background: #bdeea9; }
+
+.dots { display: flex; gap: 14px; }
+.dot { width: 40px; height: 36px; display: grid; place-items: center; border-radius: 50%; }
+.dot.now { background: #fff3a8; animation: bob 1.4s ease-in-out infinite; }
+.dot.done { background: #bdeea9; }
+@keyframes bob { 50% { transform: translateY(-5px) rotate(4deg) } }
+
+.tile { display: flex; gap: 10px; align-items: center; width: 100%; padding: 8px 12px; transition: transform .2s; }
+.tile .icon { font-size: 28px; width: 36px; text-align: center; }
+.tile .body { flex: 1; }
+.tile .name { font-size: 21px; }
+.tile .how { font-size: 16px; opacity: .75; line-height: 1.15; }
+.tile .pts { font-size: 22px; white-space: nowrap; }
+.tile.bad { background: #fff0ee; }
+.tile.ready { background: #fff3a8; animation: wiggle .7s ease-in-out infinite; }
+.tile.ready.bad { background: #ffc9c4; }
+.tile.got { background: #d5f5c8; transform: rotate(-.8deg); }
+.tile.got.bad { background: #ffc9c4; }
+.tile .stamp { display: none; position: absolute; right: 62px; top: -11px; font-size: 18px; color: #17753f;
+  background: #fffdf6; border: 2px solid #17753f; border-radius: 6px; padding: 0 6px; transform: rotate(8deg); }
+.tile.got .stamp { display: block; animation: stamp .45s cubic-bezier(.2, 2.4, .5, 1) both; }
+.tile.got.bad .stamp { color: #b4232a; border-color: #b4232a; }
+@keyframes wiggle { 25% { transform: rotate(-1.2deg) } 75% { transform: rotate(1.2deg) } }
+@keyframes stamp { from { transform: rotate(-20deg) scale(2.6); opacity: 0 } to { transform: rotate(8deg) scale(1); opacity: 1 } }
+
+.board img { touch-action: none; user-select: none; -webkit-user-drag: none; cursor: crosshair; }
+.ink-text { font-family: Doodle, "Comic Sans MS", cursive; }
+.hop { animation: hop .55s ease-out; }
+@keyframes hop { 35% { transform: translate(var(--dx), var(--dy)) } 70% { transform: translate(-1px, -1px) } }
+.swipe { stroke-dasharray: 1; animation: swipe .3s ease-out; }
+@keyframes swipe { from { stroke-dashoffset: 1 } to { stroke-dashoffset: 0 } }
+.enter { animation: enter .45s cubic-bezier(.2, 1.5, .5, 1) both; }
+@keyframes enter { from { transform: translateY(26px) rotate(-2deg); opacity: 0 } }
+.score { font-size: 96px; line-height: 1; }
+.confetti { position: fixed; top: -40px; font-size: 30px; pointer-events: none; z-index: 99; animation: fall linear forwards; }
+@keyframes fall { to { transform: translateY(108vh) rotate(560deg) } }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+  .sketch::after, .boil-b, .confetti { display: none; }
+}
+
+button.doodle.tab { font-size: 19px; padding: 4px 14px; }
+button.doodle.tab.here { background: #fff3a8; transform: rotate(-1.5deg); }
+button.doodle.tiny { font-size: 17px; padding: 2px 12px; }
+.slot { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px; width: 270px; }
+.pick { width: 100%; }
+.pick .q-field__native { font-family: Doodle, "Comic Sans MS", cursive; font-size: 19px; justify-content: center; }
+.q-menu, .q-notification { font-family: Doodle, "Comic Sans MS", cursive; font-size: 18px; }
