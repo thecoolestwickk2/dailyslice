@@ -20,8 +20,10 @@ import slicer
 import storage
 
 MIN_DRAG = 15        # px; shorter drags are treated as accidental taps
-STATIC = Path(__file__).with_name("static")
-app.add_static_files("/static", str(STATIC))
+# Assets sit next to app.py (no sub-folder to forget when uploading to GitHub).
+HERE = Path(__file__).parent
+for _name in ("style.css", "patrick-hand.woff2"):
+    app.add_static_file(local_file=HERE / _name, url_path=f"/static/{_name}")
 
 INTRO = {1: "Easy does it. Four pieces, two swipes.",
          2: "Careful now: the red scribble bites.",
@@ -143,7 +145,7 @@ def nav(current):
 
 
 def setup_page():
-    ui.add_head_html('<link rel="stylesheet" href="/static/style.css?v=5">')
+    ui.add_head_html('<link rel="stylesheet" href="/static/style.css?v=6">')
     ui.add_css(art.border_css())
 
 
@@ -162,7 +164,16 @@ async def index():
     setup_page()
     player = app.storage.browser.setdefault("player", uuid.uuid4().hex)   # lives in a cookie
     day = today()
+    waiting = None
+    if not daily.is_ready(day):          # only when puzzles.json lacks today
+        with ui.column().classes("page gap-3") as waiting:
+            ui.label("🔪 Daily Slice").classes("title")
+            ui.label("Sharpening today's knives... this can take a minute or two.").classes("big center")
+            ui.spinner(size="lg")
+        await ui.context.client.connected()
     puzzle = await run.io_bound(daily.get, day)
+    if waiting:
+        waiting.delete()
     play(DailyGame(day, puzzle, player), "daily")
     await capture_drags()
 
@@ -448,8 +459,9 @@ def _secret() -> str:
 
 if __name__ in {"__main__", "__mp_main__"}:
     port = int(os.environ.get("PORT") or os.environ.get("DAILY_SLICE_PORT", "8080"))
-    print("Building today's puzzle, this can take up to a minute...", flush=True)
-    daily.get(today())              # done before the server starts, so the page loads at once
+    # Bind the port first (Render gives up if nothing is listening quickly),
+    # then build today's puzzle in the background.
+    app.on_startup(lambda: run.io_bound(daily.get, today()))
     app.on_startup(lambda: print(
         f"\nREADY. Open this in your browser:  http://localhost:{port}\n"
         "Keep this window open while you play. Press Ctrl+C to stop.\n", flush=True))
