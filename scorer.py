@@ -60,6 +60,8 @@ def uniqueness(player_fp, crowd_fps) -> int:
 
 def _human_cut(rng, level):
     """One cut drawn the way people tend to: flat, upright, central, corner to corner."""
+    if level.apart and rng.random() < 0.5:            # people aim between the dots
+        return shapes.smart_cut(rng, level)
     c = level.polygon.centroid
     corners = list(level.polygon.exterior.coords)[:-1]
     jx, jy = c.x + rng.gauss(0, 18), c.y + rng.gauss(0, 18)
@@ -83,10 +85,7 @@ def bot_crowd(day: str, level, count: int = BOT_COUNT) -> tuple:
     bots = []
     for _ in range(60_000):
         cuts = [_human_cut(rng, level) for _ in range(level.cuts)]
-        if level.pinned:
-            x1, y1, x2, y2 = cuts[0]
-            px, py = level.pinned
-            cuts[0] = (px, py, px + (x2 - x1), py + (y2 - y1))
+        cuts = shapes.force_pins(level, cuts)
         if slicer.hits_dead_zone(level, cuts):
             continue
         result = slicer.evaluate(level, cuts)
@@ -96,7 +95,9 @@ def bot_crowd(day: str, level, count: int = BOT_COUNT) -> tuple:
                 break
     # Very hard layouts may not reach the full count; top up with unrestricted random solutions.
     while len(bots) < 40:
-        cuts = [shapes.random_cut(rng, level.pinned if i == 0 else None) for i in range(level.cuts)]
+        cuts = [shapes.smart_cut(rng, level) if level.apart and rng.random() < 0.6 else
+                shapes.random_cut(rng, level.pins[i] if i < len(level.pins) else None)
+                for i in range(level.cuts)]
         result = slicer.evaluate(level, cuts)
         if result.valid:
             bots.append((tuple(cuts), fingerprint(cuts, result.ratios)))
