@@ -3,7 +3,9 @@ import math
 import random
 from urllib.parse import quote
 
-from shapely.geometry import LineString
+from functools import lru_cache
+
+from shapely.geometry import LineString, Polygon
 
 import slicer
 
@@ -59,18 +61,30 @@ def _hatch(poly, color, gap=11) -> str:
     return out
 
 
+DOT_COLORS = ["#ff7aa8", "#6fb1ff", "#ffbf3d"]
+
+
+def _circle(x, y, r, n=14):
+    return [(x + r * math.cos(i * 2 * math.pi / n), y + r * math.sin(i * 2 * math.pi / n)) for i in range(n + 1)]
+
+
 def _extras(level) -> str:
     svg = ""
-    if level.dead_zone is not None:
-        zone = level.dead_zone
+    for zone in level.zones:
         svg += (_fill(zone, "#ffd0cc") + _hatch(zone, "#e5484d")
                 + boil(list(zone.exterior.coords), "#b4232a", 3))
-    if level.pinned:
-        x, y = level.pinned
+    if level.must is not None:
+        svg += (_fill(level.must, "#d6f5d0") + _hatch(level.must, "#2f9e57")
+                + boil(list(level.must.exterior.coords), "#1f7a3f", 3, extra='stroke-dasharray="7 5"'))
+    for x, y in level.pins:
         star = [(x + r * math.sin(i * math.pi / 5), y - r * math.cos(i * math.pi / 5))
                 for i, r in ((i, 15 if i % 2 == 0 else 7) for i in range(11))]
         pts = " ".join(f"{a:.1f},{b:.1f}" for a, b in star)
         svg += f'<polygon points="{pts}" fill="#ffc933"/>' + boil(star, INK, 2, 0.8)
+    for i, (x, y) in enumerate(level.apart):
+        svg += (_fill(Polygon(_circle(x, y, 13)), DOT_COLORS[i]) + boil(_circle(x, y, 13), INK, 2.5, 1)
+                + f'<text class="ink-text" x="{x:.0f}" y="{y:.0f}" font-size="17" text-anchor="middle" '
+                  f'dominant-baseline="central" fill="{INK}">{"ABC"[i]}</text>')
     return svg
 
 
@@ -129,23 +143,38 @@ def thumbnail(level) -> str:
             + _fill(level.polygon, "#fff1b8") + boil(outline, INK, 6) + _extras(level) + "</svg>")
 
 
-def reveal(level, my_cuts, crowd_cuts) -> str:
-    svg = _fill(level.polygon, "#fffdf6") + boil(list(level.polygon.exterior.coords), INK, 3)
-    svg += _extras(level)
+def _chords(level, cut):
+    hit = slicer.extend(cut).intersection(level.polygon)
+    return [list(p.coords) for p in getattr(hit, "geoms", [hit])
+            if p.geom_type == "LineString" and p.length > 1]
 
-    def chords(cut):
-        hit = slicer.extend(cut).intersection(level.polygon)
-        return [list(p.coords) for p in getattr(hit, "geoms", [hit])
-                if p.geom_type == "LineString" and p.length > 1]
 
-    for cuts in crowd_cuts:        # plain lines here: hundreds of boiling paths would lag phones
+@lru_cache(maxsize=64)
+def crowd_layer(level, crowd) -> str:
+    """Faint grey scratches for a crowd. Cached: the bots are the same for every player.
+
+    Plain lines rather than boiling paths, since hundreds of animated paths would lag phones.
+    """
+    svg = ""
+    for cuts in crowd:
         for cut in cuts:
-            for (x1, y1), (x2, y2) in ((c[0], c[-1]) for c in chords(cut)):
+            for chord in _chords(level, cut):
+                (x1, y1), (x2, y2) = chord[0], chord[-1]
                 svg += (f'<line x1="{x1:.0f}" y1="{y1:.0f}" x2="{x2:.0f}" y2="{y2:.0f}" '
                         f'stroke="#55535f" stroke-width="2" opacity="0.07"/>')
+    return svg
+
+
+def reveal(level, my_cuts, bot_cuts, real_cuts=()) -> str:
+    """The results picture. `bot_cuts` and `real_cuts` are lists of cut-lists."""
+    svg = _fill(level.polygon, "#fffdf6") + boil(list(level.polygon.exterior.coords), INK, 3)
+    svg += _extras(level)
+    svg += crowd_layer(level, tuple(tuple(c) for c in bot_cuts))
+    if real_cuts:
+        svg += crowd_layer.__wrapped__(level, tuple(tuple(c) for c in real_cuts))
     for cut in my_cuts:
-        for seg in chords(cut):
-            svg += boil(seg, CUT, 5)
+        for chord in _chords(level, cut):
+            svg += boil(chord, CUT, 5)
     return svg
 
 
